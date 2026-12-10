@@ -136,13 +136,16 @@ along with this software (see the LICENSE.md file). If not, see
                     }
                 }
             ]]></script><check-errors/></if>
-            <!-- the text goes to the script's file (a version per change), never the column, so it has no size cap -->
+            <!-- the text goes to the script's file (a version per change), never the column, so it has no size cap; the file is
+                 written as the system, so only after the caller's own store of the row succeeded (one transaction) -->
             <if condition="!userScriptId"><set field="userScriptId" from="ec.entity.sequencedIdPrimary('jexl.script.UserScript', null, null)"/></if>
-            <set field="scriptLocation" from="org.moqui.jexl.script.ScriptBodyStore.write(ec, userScriptId, scriptBody)"/>
+            <set field="scriptLocation" from="org.moqui.jexl.script.ScriptBodyStore.locationFor(userScriptId)"/>
             <service-call name="store#jexl.script.UserScript" out-map="context"
                     in-map="(ownerFields ?: [:]) + [userScriptId:userScriptId, scriptName:scriptName, description:description, scriptProfile:checked.profile,
                         scriptBody:null, scriptLocation:scriptLocation, sampleInputJson:sampleInputJson, readSpecJson:readSpecJson ?: null,
                         ownerUserId:ec.user.userId, isActive:isActive]"/>
+            <check-errors/>
+            <script>org.moqui.jexl.script.ScriptBodyStore.write(ec, userScriptId, scriptBody)</script>
         </actions>
     </service>
 
