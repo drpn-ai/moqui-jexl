@@ -120,7 +120,7 @@ along with this software (see the LICENSE.md file). If not, see
             <!-- a change to what a schedule someone else owns reads or runs makes the editor its owner, so it needs JEXL_SCRIPT_SCHEDULE -->
             <if condition="userScriptId"><script><![CDATA[
                 def before = ec.entity.find('jexl.script.UserScript').condition('userScriptId', userScriptId).disableAuthz().useCache(false).one()
-                boolean changed = before != null && (before.scriptBody != scriptBody || (before.readSpecJson ?: null) != (readSpecJson ?: null) ||
+                boolean changed = before != null && (org.moqui.jexl.script.ScriptBodyStore.read(ec, before) != scriptBody || (before.readSpecJson ?: null) != (readSpecJson ?: null) ||
                         before.scriptProfile != checked.profile || (before.isActive ?: 'Y') != (isActive ?: 'Y'))
                 if (changed) {
                     def others = ec.entity.find('jexl.script.UserScriptDeployment').condition('userScriptId', userScriptId)
@@ -136,9 +136,12 @@ along with this software (see the LICENSE.md file). If not, see
                     }
                 }
             ]]></script><check-errors/></if>
+            <!-- the text goes to the script's file (a version per change), never the column, so it has no size cap -->
+            <if condition="!userScriptId"><set field="userScriptId" from="ec.entity.sequencedIdPrimary('jexl.script.UserScript', null, null)"/></if>
+            <set field="scriptLocation" from="org.moqui.jexl.script.ScriptBodyStore.write(ec, userScriptId, scriptBody)"/>
             <service-call name="store#jexl.script.UserScript" out-map="context"
                     in-map="(ownerFields ?: [:]) + [userScriptId:userScriptId, scriptName:scriptName, description:description, scriptProfile:checked.profile,
-                        scriptBody:scriptBody, sampleInputJson:sampleInputJson, readSpecJson:readSpecJson ?: null,
+                        scriptBody:null, scriptLocation:scriptLocation, sampleInputJson:sampleInputJson, readSpecJson:readSpecJson ?: null,
                         ownerUserId:ec.user.userId, isActive:isActive]"/>
         </actions>
     </service>
@@ -171,7 +174,7 @@ along with this software (see the LICENSE.md file). If not, see
                 <entity-find-one entity-name="jexl.script.UserScript" value-field="userScript"/>
                 <if condition="userScript == null"><return error="true" message="Script ${userScriptId} not found."/></if>
                 <set field="scriptProfile" from="userScript.scriptProfile"/>
-                <set field="scriptBody" from="userScript.scriptBody"/>
+                <set field="scriptBody" from="org.moqui.jexl.script.ScriptBodyStore.read(ec, userScript)"/>
                 <if condition="input == null &amp;&amp; inputJson == null"><set field="inputJson" from="userScript.sampleInputJson"/></if>
                 <if condition="!readSpecJson"><set field="readSpecJson" from="userScript.readSpecJson"/></if>
             </if>

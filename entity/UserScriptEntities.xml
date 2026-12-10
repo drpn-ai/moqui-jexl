@@ -32,7 +32,10 @@ along with this software (see the LICENSE.md file). If not, see
         <field name="readSpecJson" type="text-long">
             <description>The read step (JSON): the inputs read before the script runs, each from the entity source or a
                 ScriptSource. Empty: the script's input is its sample, or what the caller passes.</description></field>
-        <field name="scriptBody" type="text-long" not-null="true"><description>The JEXL source; it reads only input.</description></field>
+        <field name="scriptBody" type="text-long"><description>The JEXL source of a row with no scriptLocation (seed data, or saved
+            before files); store#UserScript leaves it empty. Read a script's text through ScriptBodyStore.read.</description></field>
+        <field name="scriptLocation" type="text-medium"><description>The file holding the JEXL source, every save a version
+            (org.moqui.jexl.script.ScriptBodyStore); set only by store#UserScript.</description></field>
         <field name="sampleInputJson" type="text-long">
             <description>JSON the script is tried on before it is saved, and its input when there is no read spec and no input service.</description></field>
         <field name="ownerUserId" type="id"><description>Who last saved it.</description></field>

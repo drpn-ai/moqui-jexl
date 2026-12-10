@@ -32,7 +32,7 @@ import org.moqui.impl.entity.EntityFacadeImpl
 class OwnerFields {
     static final Map<String, Set<String>> CORE = [
             'jexl.script.UserScript'          : ['userScriptId', 'scriptName', 'description', 'scriptProfile', 'readSpecJson',
-                                                 'scriptBody', 'sampleInputJson', 'ownerUserId', 'isActive'] as Set<String>,
+                                                 'scriptBody', 'scriptLocation', 'sampleInputJson', 'ownerUserId', 'isActive'] as Set<String>,
             'jexl.script.UserScriptDeployment': ['scriptDeploymentId', 'userScriptId', 'cronExpression', 'timeZone', 'ownerUserId',
                                                  'inputServiceName', 'isActive', 'nextRunDate', 'lastRunDate', 'lastRunStatus',
                                                  'lastRunMessage', 'lastRunUnits'] as Set<String>,

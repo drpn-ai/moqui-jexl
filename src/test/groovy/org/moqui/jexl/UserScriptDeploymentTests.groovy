@@ -767,7 +767,7 @@ class UserScriptDeploymentTests extends Specification {
 
         then:
         errors.contains('You may not act for ORG_X')
-        ec.entity.find('jexl.script.UserScript').condition('userScriptId', 'USS_TEST_UPD').useCache(false).one().scriptBody == BACKORDERS
+        org.moqui.jexl.script.ScriptBodyStore.read(ec, ec.entity.find('jexl.script.UserScript').condition('userScriptId', 'USS_TEST_UPD').useCache(false).one()) == BACKORDERS
 
         cleanup:
         System.clearProperty('jexl_owner_fields_service')

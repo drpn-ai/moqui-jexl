@@ -19,6 +19,7 @@ import org.moqui.context.ExecutionContext
 import org.moqui.entity.EntityCondition
 import org.moqui.jexl.script.ReadSpec
 import org.moqui.jexl.script.ReadStep
+import org.moqui.jexl.script.ScriptBodyStore
 import org.moqui.jexl.script.ScriptResult
 import org.moqui.entity.EntityValue
 import org.moqui.impl.context.ExecutionContextImpl
@@ -127,7 +128,7 @@ class ScriptDeploymentRunner {
             if (prepared.status) return prepared + [startDate: started]
         }
 
-        Map<String, Object> run = ScriptSupervisor.evaluate(script.scriptProfile, script.scriptBody as String, prepared.input, ownerKey)
+        Map<String, Object> run = ScriptSupervisor.evaluate(script.scriptProfile, ScriptBodyStore.read(ec, script), prepared.input, ownerKey)
         Map<String, Object> base = [run: run, inputSummary: prepared.inputSummary, readCounts: prepared.readCounts, startDate: started] as Map<String, Object>
         if (!run.ok) {
             Map error = run.error as Map

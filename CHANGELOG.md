@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.3
+
+- A saved script's text lives in a file, not the `scriptBody` column (`text-long`, 4,095 characters on MySQL): one file
+  per script under `moqui.jexl.script.location` (default `dbresource://jexl/scripts`), named by the new
+  `UserScript.scriptLocation`. A `dbresource://` file keeps every version, with its date and user. `store#UserScript`
+  writes the file (a new version only when the text changed) and leaves the column empty. Every reader goes through
+  `org.moqui.jexl.script.ScriptBodyStore.read`. A row with no location (seed data, or saved before files) still reads
+  from its column, and moves to a file on its next save.
+- `scriptBody` is no longer not-null. Moqui never relaxes an existing column, so on a database made before, run
+  `ALTER TABLE USER_SCRIPT MODIFY SCRIPT_BODY VARCHAR(4095) NULL` (MySQL) or the equivalent before saving a script.
+- `scriptLocation` is a core field, so `ownerFields` cannot set it. A read refuses a location outside the base.
+
 ## 0.2.2
 
 - `store#UserScript` and `store#UserScriptDeployment` take `ownerFields`: fields the application added with

@@ -35,11 +35,13 @@ along with this software (see the LICENSE.md file). If not, see
     <transition name="editDeployment"><default-response url="../EditDeployment"/></transition>
     <actions>
         <entity-find-one entity-name="jexl.script.UserScript" value-field="userScript"/>
+        <!-- the form shows the text from the script's file; the row's own scriptBody is empty once saved -->
+        <set field="scriptForm" from="userScript == null ? null : userScript.getMap() + [scriptBody: org.moqui.jexl.script.ScriptBodyStore.read(ec, userScript)]"/>
         <entity-find entity-name="jexl.script.UserScriptDeployment" list="deploymentList"><econdition field-name="userScriptId" ignore-if-empty="false"/></entity-find>
         <set field="profileList" from="org.moqui.jexl.ScriptProfiles.names()"/>
     </actions>
     <widgets>
-        <form-single name="EditScriptForm" map="userScript" transition="storeScript">
+        <form-single name="EditScriptForm" map="scriptForm" transition="storeScript">
             <field name="userScriptId"><default-field><hidden/></default-field></field>
             <field name="scriptName"><default-field title="Name"><text-line size="60"/></default-field></field>
             <field name="description"><default-field><text-line size="80"/></default-field></field>
