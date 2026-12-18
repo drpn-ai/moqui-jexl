@@ -165,7 +165,8 @@ class ScriptSupervisor {
                 try {
                     MapContext context = new MapContext()
                     context.set(INPUT_NAME, plainInput)
-                    Object raw = script.execute(context)
+                    // NOTE: evaluation never reaches Moqui, so only here may a stop interrupt the thread (DAR-BE-499)
+                    Object raw = ScriptLane.interruptible({ -> script.execute(context) } as java.util.concurrent.Callable<Object>)
                     // shaped here, inside the budget and the time limit: a result can be a huge range or a deep graph
                     Object plain = toPlain(raw, 0, new Tally(limits))
                     String json = JsonOutput.toJson(plain)

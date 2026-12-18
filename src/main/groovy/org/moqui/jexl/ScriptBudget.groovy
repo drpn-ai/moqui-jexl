@@ -87,7 +87,7 @@ class ScriptBudget {
 
     static void close() { CURRENT.remove() }
 
-    /** Spends work units; past the limit, or once the run is interrupted, the script stops. */
+    /** Spends work units; past the limit, or once its lane run is past its time, the script stops. */
     static void charge(long cost = 1L) {
         ScriptBudget budget = CURRENT.get()
         if (budget == null) return
@@ -95,7 +95,7 @@ class ScriptBudget {
         if (cost < 0) throw new LimitReached('MEMORY', 'A list is too large to count.')
         budget.units += cost
         if (budget.units > budget.unitLimit) throw new LimitReached('UNITS', "The script used more than ${budget.unitLimit} units of work.".toString())
-        if (Thread.currentThread().isInterrupted()) throw new LimitReached('TIME', 'The script ran out of time.')
+        if (ScriptLane.stopRequested()) throw new LimitReached('TIME', 'The script ran out of time.')
         if (budget.allocatedAtOpen >= 0 && budget.units % ALLOCATION_SAMPLE_EVERY < cost) {
             long allocated = THREADS.getCurrentThreadAllocatedBytes() - budget.allocatedAtOpen
             if (allocated > budget.maxAllocatedBytes) {

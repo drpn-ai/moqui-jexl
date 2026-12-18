@@ -45,11 +45,16 @@ along with this software (see the LICENSE.md file). If not, see
         </actions>
     </service>
     <service verb="deliver" noun="Slow">
-        <description>Sleeps delivery.parameters.sleepMs, then records like ToTestEntity (testMedium = deployment id + '_SLOW').</description>
+        <description>Waits delivery.parameters.sleepMs, stopping early when its lane run is past its time (the lane
+            never interrupts it), then records like ToTestEntity (testMedium = deployment id + '_SLOW') unless stopped.</description>
         <implements service="moqui.jexl.ScriptServices.deliver#UserScriptDeploymentResult"/>
         <actions>
-            <script>Thread.sleep((delivery?.parameters?.sleepMs ?: 0) as long)</script>
-            <service-call name="create#moqui.test.TestEntity" in-map="[testMedium:scriptDeployment.scriptDeploymentId + '_SLOW']"/>
+            <script>
+                long until = System.currentTimeMillis() + ((delivery?.parameters?.sleepMs ?: 0) as long)
+                while (System.currentTimeMillis() &lt; until &amp;&amp; !org.moqui.jexl.ScriptLane.stopRequested()) Thread.sleep(10)
+                stopped = org.moqui.jexl.ScriptLane.stopRequested()
+            </script>
+            <if condition="!stopped"><service-call name="create#moqui.test.TestEntity" in-map="[testMedium:scriptDeployment.scriptDeploymentId + '_SLOW']"/></if>
         </actions>
     </service>
     <service verb="deliver" noun="Refused">
@@ -72,11 +77,15 @@ along with this software (see the LICENSE.md file). If not, see
     <!-- read sources for ReadStepTests -->
     <service verb="read" noun="FixedSource">
         <description>Three fixed lines (qty 1, 2, 3), filtered by the input's where; echoUser: one row naming the
-            logged-in user; sleepMs: sleeps first.</description>
+            logged-in user; sleepMs: waits first, stopping early when its lane run is past its time (as a real read
+            stops between records: the lane never interrupts it).</description>
         <implements service="moqui.jexl.ScriptServices.read#ScriptSource"/>
         <actions><script><![CDATA[
-            if (input.sleepMs) Thread.sleep(input.sleepMs as long)
-            // spinMs: busy for that long, ignoring any interrupt (a read that will not stop)
+            if (input.sleepMs) {
+                long until = System.currentTimeMillis() + (input.sleepMs as long)
+                while (System.currentTimeMillis() < until && !org.moqui.jexl.ScriptLane.stopRequested()) Thread.sleep(10)
+            }
+            // spinMs: busy for that long, ignoring its stop (a read that will not stop)
             if (input.spinMs) { long until = System.currentTimeMillis() + (input.spinMs as long); while (System.currentTimeMillis() < until) { Thread.onSpinWait() } }
             if (input.echoUser) { rows = [[userId: ec.user.userId]]; rowCount = 1L; return }
             if (input.echoScope) { rows = [[userScriptId: userScriptId, ownerKey: ownerKey]]; rowCount = 1L; return }

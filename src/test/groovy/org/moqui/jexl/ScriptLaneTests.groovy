@@ -19,13 +19,26 @@ import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 
 /** The lane every user script runs in: owner slots, a capped queue, holds, the kill switch and stuck threads. */
 class ScriptLaneTests extends Specification {
     static final List<String> PROPS = ['jexl_lane_threads', 'jexl_lane_queue', 'jexl_lane_wait_ms', 'jexl_lane_grace_ms',
                                        'jexl_lane_stuck_cap', 'jexl_scripts_enabled']
 
-    def setup() { ScriptLane.resetForTests() }
+    def setup() { reset() }
+
+    /**
+     * resetForTests, then no open transaction: the real check boots Moqui (~30 s) on whichever caller runs first, and
+     * the callers queued behind that boot then race for their owner slot. The two transaction tests set their own.
+     */
+    private static void reset() {
+        ScriptLane.resetForTests()
+        ScriptLane.inTransaction = { -> false }
+    }
 
     def cleanup() {
         PROPS.each { System.clearProperty(it) }
@@ -64,7 +77,7 @@ class ScriptLaneTests extends Specification {
         given:
         System.setProperty('jexl_lane_threads', '1')
         System.setProperty('jexl_lane_queue', '1')
-        ScriptLane.resetForTests()
+        reset()
         CountDownLatch release = new CountDownLatch(1)
         CountDownLatch started = new CountDownLatch(1)
 
@@ -85,7 +98,7 @@ class ScriptLaneTests extends Specification {
     def "aLongWaitIsHeld"() {
         given:
         System.setProperty('jexl_lane_wait_ms', '50')
-        ScriptLane.resetForTests()
+        reset()
         CountDownLatch release = new CountDownLatch(1)
         CountDownLatch started = new CountDownLatch(1)
 
@@ -154,7 +167,7 @@ class ScriptLaneTests extends Specification {
         given:
         System.setProperty('jexl_lane_stuck_cap', '2')
         System.setProperty('jexl_lane_grace_ms', '50')
-        ScriptLane.resetForTests()
+        reset()
         AtomicBoolean spin = new AtomicBoolean(true)
         Callable<Object> ignoresInterrupts = { ->
             while (spin.get()) { Thread.onSpinWait() }
@@ -180,14 +193,122 @@ class ScriptLaneTests extends Specification {
         after.status == 'OK' && after.value == 4
     }
 
-    def "aRunThatStopsWhenInterruptedIsNotStuck"() {
+    def "aRunPastItsTimeNeverClosesAFileChannelItIsWriting"() {
+        // DAR-BE-499: Bitronix's journal is one JVM-wide FileChannel; an interrupt during its write closes it
+        // (ClosedByInterruptException) and no transaction can begin until restart (prod 2026-12-15, 2026-12-18)
+        given:
+        System.setProperty('jexl_lane_grace_ms', '50')
+        reset()
+        File file = File.createTempFile('jexl-lane-journal', '.log')
+        file.deleteOnExit()
+        FileChannel journal = FileChannel.open(file.toPath(), StandardOpenOption.WRITE)
+        CountDownLatch ended = new CountDownLatch(1)
+        AtomicReference<Throwable> failure = new AtomicReference<>()
+
         when:
-        LaneResult timed = ScriptLane.run('A', 50L, { Thread.sleep(10_000L); 1 } as Callable<Object>)
+        LaneResult timed = ScriptLane.run('A', 50L, { ->
+            try {
+                long until = System.currentTimeMillis() + 400L
+                while (System.currentTimeMillis() < until) journal.write(ByteBuffer.wrap(new byte[512]))
+            } catch (Throwable t) {
+                failure.set(t)
+            } finally {
+                ended.countDown()
+            }
+            return 1
+        } as Callable<Object>)
+        ended.await(3, TimeUnit.SECONDS)
+        int written = journal.isOpen() ? journal.write(ByteBuffer.wrap(new byte[8])) : -1
+
+        then:
+        timed.status == 'TIME'
+        failure.get() == null
+        journal.isOpen()
+        written == 8
+
+        cleanup:
+        journal?.close()
+        long until = System.currentTimeMillis() + 2_000L
+        while (ScriptLane.stuckCount() > 0 && System.currentTimeMillis() < until) Thread.sleep(10)
+    }
+
+    def "aRunThatChecksTheStopFlagIsNotStuck"() {
+        given:
+        AtomicBoolean interrupted = new AtomicBoolean(false)
+
+        when:
+        LaneResult timed = ScriptLane.run('A', 50L, { ->
+            long until = System.currentTimeMillis() + 10_000L
+            while (!ScriptLane.stopRequested() && System.currentTimeMillis() < until) Thread.onSpinWait()
+            interrupted.set(Thread.currentThread().isInterrupted())
+            1
+        } as Callable<Object>)
 
         then:
         timed.status == 'TIME'
         !timed.stuck
+        !interrupted.get()
         ScriptLane.stuckCount() == 0
+        !ScriptLane.stopRequested()
+    }
+
+    def "onlyAnInterruptibleSectionIsInterruptedAndItLeavesNoInterruptBehind"() {
+        given:
+        AtomicBoolean sectionInterrupted = new AtomicBoolean(false)
+        AtomicBoolean pendingAfter = new AtomicBoolean(true)
+        AtomicBoolean stopSeenAfter = new AtomicBoolean(false)
+        CountDownLatch ended = new CountDownLatch(1)
+
+        when:
+        LaneResult timed = ScriptLane.run('A', 50L, { ->
+            try {
+                ScriptLane.interruptible({ -> Thread.sleep(10_000L); 0 } as Callable<Object>)
+            } catch (InterruptedException ignored) {
+                sectionInterrupted.set(true)
+            }
+            pendingAfter.set(Thread.currentThread().isInterrupted())
+            stopSeenAfter.set(ScriptLane.stopRequested())
+            ended.countDown()
+            1
+        } as Callable<Object>)
+        ended.await(3, TimeUnit.SECONDS)
+
+        then:
+        timed.status == 'TIME'
+        !timed.stuck
+        sectionInterrupted.get()
+        !pendingAfter.get()
+        stopSeenAfter.get()
+    }
+
+    def "aStopAlreadyRequestedInterruptsASectionAtOnce"() {
+        given:
+        AtomicBoolean interruptedAtOnce = new AtomicBoolean(false)
+        CountDownLatch ended = new CountDownLatch(1)
+
+        when:
+        LaneResult timed = ScriptLane.run('A', 50L, { ->
+            while (!ScriptLane.stopRequested()) Thread.onSpinWait()
+            try {
+                ScriptLane.interruptible({ -> Thread.sleep(10_000L); 0 } as Callable<Object>)
+            } catch (InterruptedException ignored) {
+                interruptedAtOnce.set(true)
+            }
+            ended.countDown()
+            1
+        } as Callable<Object>)
+        ended.await(3, TimeUnit.SECONDS)
+
+        then:
+        timed.status == 'TIME'
+        interruptedAtOnce.get()
+    }
+
+    def "outsideALaneRunNothingIsStoppedOrInterrupted"() {
+        expect:
+        !ScriptLane.stopRequested()
+        ScriptLane.interruptible({ -> 7 } as Callable<Object>) == 7
+        !Thread.currentThread().isInterrupted()
     }
 
     def "applicationCodeWithoutAnOwnerDoesNotSerialize"() {
@@ -209,7 +330,7 @@ class ScriptLaneTests extends Specification {
     def "aUserScriptWithoutAnOwnerFallsBackToOneSharedSlot"() {
         given:
         System.setProperty('jexl_lane_wait_ms', '100')
-        ScriptLane.resetForTests()
+        reset()
         CountDownLatch release = new CountDownLatch(1)
         CountDownLatch firstStarted = new CountDownLatch(1)
 
@@ -228,7 +349,7 @@ class ScriptLaneTests extends Specification {
     def "aRunCancelledBeforeItStartsLeaksNothing"() {
         given:
         System.setProperty('jexl_lane_grace_ms', '50')
-        ScriptLane.resetForTests()
+        reset()
         AtomicBoolean ran = new AtomicBoolean(false)
         ScriptLane.beforeStart = { -> Thread.sleep(400) }
 
@@ -255,7 +376,7 @@ class ScriptLaneTests extends Specification {
         given:
         System.setProperty('jexl_lane_stuck_cap', '1')
         System.setProperty('jexl_lane_grace_ms', '50')
-        ScriptLane.resetForTests()
+        reset()
         AtomicBoolean spin = new AtomicBoolean(true)
 
         when:

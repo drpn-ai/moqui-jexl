@@ -35,8 +35,8 @@ import java.sql.Timestamp
 @CompileStatic
 class EntitySource {
     static final String READABLE_GROUP = 'JEXL_READABLE'
-    private static final Closure<Boolean> DEFAULT_STOP_REQUESTED = { -> Thread.currentThread().isInterrupted() }
-    /** Whether the read must stop (its lane run timed out); a seam so tests need not interrupt a JDBC thread. */
+    private static final Closure<Boolean> DEFAULT_STOP_REQUESTED = { -> org.moqui.jexl.ScriptLane.stopRequested() }
+    /** Whether the read must stop (its lane run timed out); a seam so tests need not time out a lane run. */
     static Closure<Boolean> stopRequested = DEFAULT_STOP_REQUESTED
 
     static void resetForTests() { stopRequested = DEFAULT_STOP_REQUESTED }

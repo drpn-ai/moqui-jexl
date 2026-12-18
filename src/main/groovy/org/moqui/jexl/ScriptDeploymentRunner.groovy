@@ -160,7 +160,7 @@ class ScriptDeploymentRunner {
         List<Map> known = Collections.synchronizedList(new ArrayList<Map>())
         LaneResult lane = org.moqui.jexl.script.AsOwner.run(ec, ownerUserId, ownerKey, timeout) { ExecutionContext own ->
             for (EntityValue d : deliveries) {
-                if (System.currentTimeMillis() >= deadline || Thread.currentThread().isInterrupted()) break
+                if (System.currentTimeMillis() >= deadline || ScriptLane.stopRequested()) break
                 known.add(deliverOne(own, deployment, d, normalized, files, scriptRunId))
             }
             return known
