@@ -21,7 +21,8 @@ import org.moqui.util.SystemBinding
 /**
  * The built-in deliveries. Email: the summary in the body (EmailTemplate JEXL_SCRIPT_RESULT unless the delivery names
  * another) and the result's files attached as CSV, through Moqui's send#EmailTemplate; over jexl_email_attachment_bytes
- * (20 MB) in all, the email goes without its files and says so (TOO_LARGE). Notification: a Moqui NotificationMessage
+ * (20 MB) in all, the email goes without its files and says so (TOO_LARGE); an email no mail server took is an error.
+ * Notification: a Moqui NotificationMessage
  * to a topic, with the summary and the file names, never the files.
  */
 @CompileStatic
@@ -79,9 +80,16 @@ class ScriptDeliveries {
         // the application's own values for its template; the names below always win
         Map body = ((Map) parameters.get('bodyParameters') ?: [:]) + [scriptName: scriptName, summary: scriptResult?.get('summary'), fileNames: fileNames, filesTooLarge: tooLarge,
                     attachmentBytes: total, maxAttachmentBytes: maxAttachmentBytes()] as Map
-        sendEmail.call(ec, [emailTemplateId: templateId, toAddresses: to,
+        int noticesBefore = ec.message.messages.size()
+        Map mail = (Map) sendEmail.call(ec, [emailTemplateId: templateId, toAddresses: to,
                 ccAddresses: parameters.get('ccAddresses') ?: null, bodyParameters: body, attachments: attachments] as Map)
         if (ec.message.hasError()) return [error: ec.message.errorsString] as Map<String, Object>
+        // NOTE: send#EmailTemplate adds no error when the server has no SMTP host, refuses the email or every address is
+        // skipped; only an email the server took has a messageId
+        if (!mail?.get('messageId')) {
+            List<String> why = ec.message.messages.drop(noticesBefore)
+            return [error: "Not sent to ${to}: ${why ? why.join(' ') : 'no mail server is set up'}".toString()] as Map<String, Object>
+        }
         if (tooLarge) {
             return [outcome: 'TOO_LARGE', message: "Sent to ${to} without its files: ${total} bytes is too large to attach (limit ${maxAttachmentBytes()}).".toString()] as Map<String, Object>
         }

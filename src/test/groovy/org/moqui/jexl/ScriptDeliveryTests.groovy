@@ -42,7 +42,7 @@ class ScriptDeliveryTests extends Specification {
     }
 
     def setup() {
-        ScriptDeliveries.sendEmail = { def c, Map parameters -> sent << parameters; return [:] }
+        ScriptDeliveries.sendEmail = { def c, Map parameters -> sent << parameters; return [messageId: '<test@example.test>'] }
         ScriptDeliveries.sendNotification = { def c, Map notice -> sent << notice }
     }
 
@@ -136,10 +136,57 @@ class ScriptDeliveryTests extends Specification {
         def stored = ec.entity.find('moqui.basic.email.EmailMessage').condition('emailTemplateId', 'JEXL_SCRIPT_RESULT')
                 .orderBy('-sentDate').disableAuthz().useCache(false).list()
 
-        then:
-        out.outcome == 'OK'
+        then: 'the test server has no SMTP host, so nothing was sent and the outcome says so'
+        !out.outcome
+        out.errors.contains('Not sent to ops@example.test: no mail server is set up')
         stored.size() >= 1
         (stored.find { it.toAddresses == 'ops@example.test' }?.body as String)?.contains('2 late orders')
+    }
+
+    def "onlyAnEmailTheMailServerTookIsSent"() {
+        given: 'a mail server on this machine that takes the email, or refuses its recipient'
+        ScriptDeliveries.resetForTests()
+        System.setProperty('jexl_email_from', 'scripts@example.test')
+        ServerSocket smtp = new ServerSocket(0, 1, InetAddress.getByName('127.0.0.1'))
+        Thread.startDaemon {
+            smtp.accept().withCloseable { Socket s ->
+                def say = { String line -> s.outputStream.write((line + '\r\n').bytes); s.outputStream.flush() }
+                boolean inData = false
+                say('220 test')
+                s.inputStream.eachLine { String line ->
+                    if (inData) { if (line == '.') { inData = false; say('250 taken') } }
+                    else if (line.startsWith('RCPT')) say(rcptReply)
+                    else if (line.startsWith('DATA')) { inData = true; say('354 go on') }
+                    else say('250 ok')
+                }
+            }
+        }
+        def server = { Map values ->
+            boolean wasDisabled = ec.artifactExecution.disableAuthz()
+            try {
+                def row = ec.entity.find('moqui.basic.email.EmailServer').condition('emailServerId', 'SYSTEM').useCache(false).one()
+                Map old = values.collectEntries { k, v -> [k, row.get(k)] }
+                row.setAll(values).update()
+                return old
+            } finally { if (!wasDisabled) ec.artifactExecution.enableAuthz() }
+        }
+        Map before = server([smtpHost: '127.0.0.1', smtpPort: smtp.localPort.toString(), smtpStartTls: 'N', smtpSsl: 'N', mailUsername: null])
+
+        when:
+        Map out = deliver('deliver#ScriptEmail', [toAddresses: 'ops@example.test'])
+
+        then:
+        out.outcome == outcome
+        (out.message ?: out.errors).toString().startsWith(says)
+
+        cleanup:
+        if (before != null) server(before)
+        smtp?.close()
+
+        where:
+        rcptReply             || outcome | says
+        '250 ok'              || 'OK'    | 'Sent to ops@example.test with 1 file.'
+        '550 no such mailbox' || null    | 'Not sent to ops@example.test: Error sending email'
     }
 
     def "onlyAllowedTemplatesAreUsed"() {

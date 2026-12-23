@@ -4,6 +4,8 @@
 
 - `deliver#ScriptEmail` takes `bodyParameters`, a Map of extra values for the email template's screen. The delivery's own
   (`scriptName`, `summary`, `fileNames`, ...) always win.
+- `deliver#ScriptEmail` fails with "Not sent to ..." and the reason when no mail server took the email (no SMTP host set
+  up, or the server refused it). It used to answer "Sent to ...".
 
 ## 0.2.3
 
