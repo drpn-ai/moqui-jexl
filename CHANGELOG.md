@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.5
 
 - `deliver#ScriptEmail` takes `bodyParameters`, a Map of extra values for the email template's screen, which reads them
   as `applicationValues`. They never become context names of their own, so they cannot change who or what is sent.
