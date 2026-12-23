@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `deliver#ScriptEmail` takes `bodyParameters`, a Map of extra values for the email template's screen. The delivery's own
+  (`scriptName`, `summary`, `fileNames`, ...) always win.
+
 ## 0.2.3
 
 - A saved script's text lives in a file, not the `scriptBody` column (`text-long`, 4,095 characters on MySQL): one file

@@ -80,6 +80,15 @@ class ScriptDeliveryTests extends Specification {
         !sent[0].bodyParameters.filesTooLarge
     }
 
+    def "bodyParametersReachTheTemplateAndNeverReplaceItsOwn"() {
+        when:
+        deliver('deliver#ScriptEmail', [toAddresses: 'ops@example.test', bodyParameters: [layout: 'TABLE', summary: 'not this']])
+
+        then:
+        sent[0].bodyParameters.layout == 'TABLE'
+        sent[0].bodyParameters.summary == '2 late orders'
+    }
+
     def "tooLargeEmailGoesWithoutFiles"() {
         given:
         System.setProperty('jexl_email_attachment_bytes', '10')

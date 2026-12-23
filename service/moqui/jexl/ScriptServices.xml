@@ -312,7 +312,7 @@ along with this software (see the LICENSE.md file). If not, see
 
     <service verb="deliver" noun="ScriptEmail">
         <description>Built-in delivery: emails the summary with the result's files attached as CSV (parameters:
-            toAddresses, ccAddresses, emailTemplateId). Over jexl_email_attachment_bytes in all, it sends without the files
+            toAddresses, ccAddresses, emailTemplateId, bodyParameters: a Map of extra values for the template). Over jexl_email_attachment_bytes in all, it sends without the files
             and says so (outcome TOO_LARGE).</description>
         <implements service="moqui.jexl.ScriptServices.deliver#UserScriptDeploymentResult"/>
         <actions><script><![CDATA[
