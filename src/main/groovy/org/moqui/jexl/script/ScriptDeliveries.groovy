@@ -77,8 +77,9 @@ class ScriptDeliveries {
             return [error: "Email template ${templateId} is not one scripts may use (setting jexl_email_templates).".toString()] as Map<String, Object>
         }
         String scriptName = scriptName(ec, scriptDeployment)
-        // the application's own values for its template; the names below always win
-        Map body = ((Map) parameters.get('bodyParameters') ?: [:]) + [scriptName: scriptName, summary: scriptResult?.get('summary'), fileNames: fileNames, filesTooLarge: tooLarge,
+        // NOTE: send#EmailTemplate copies every body parameter over its own variables (toAddresses, attachments, ec, ...), so a
+        // delivery's values stay under one name and never become names of their own
+        Map body = [applicationValues: parameters.get('bodyParameters') ?: [:], scriptName: scriptName, summary: scriptResult?.get('summary'), fileNames: fileNames, filesTooLarge: tooLarge,
                     attachmentBytes: total, maxAttachmentBytes: maxAttachmentBytes()] as Map
         int noticesBefore = ec.message.messages.size()
         Map mail = (Map) sendEmail.call(ec, [emailTemplateId: templateId, toAddresses: to,

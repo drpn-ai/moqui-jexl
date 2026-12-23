@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- `deliver#ScriptEmail` takes `bodyParameters`, a Map of extra values for the email template's screen. The delivery's own
-  (`scriptName`, `summary`, `fileNames`, ...) always win.
+- `deliver#ScriptEmail` takes `bodyParameters`, a Map of extra values for the email template's screen, which reads them
+  as `applicationValues`. They never become context names of their own, so they cannot change who or what is sent.
 - `deliver#ScriptEmail` fails with "Not sent to ..." and the reason when no mail server took the email (no SMTP host set
   up, or the server refused it). It used to answer "Sent to ...".
 

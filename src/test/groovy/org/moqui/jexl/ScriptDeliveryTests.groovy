@@ -80,13 +80,31 @@ class ScriptDeliveryTests extends Specification {
         !sent[0].bodyParameters.filesTooLarge
     }
 
-    def "bodyParametersReachTheTemplateAndNeverReplaceItsOwn"() {
+    def "bodyParametersReachTheTemplateUnderOneName"() {
         when:
         deliver('deliver#ScriptEmail', [toAddresses: 'ops@example.test', bodyParameters: [layout: 'TABLE', summary: 'not this']])
 
         then:
-        sent[0].bodyParameters.layout == 'TABLE'
+        sent[0].bodyParameters.applicationValues == [layout: 'TABLE', summary: 'not this']
+        !sent[0].bodyParameters.containsKey('layout')
         sent[0].bodyParameters.summary == '2 late orders'
+    }
+
+    def "bodyParametersNeverSteerARealSend"() {
+        given:
+        ScriptDeliveries.resetForTests()
+        System.setProperty('jexl_email_from', 'scripts@example.test')
+
+        when: 'the values carry names the email service itself uses'
+        deliver('deliver#ScriptEmail', [toAddresses: 'steer@example.test', bodyParameters: [toAddresses: 'other@example.test',
+                bccAddresses: 'other@example.test', emailTemplateId: 'PASSWORD_RESET', createEmailMessage: false,
+                attachments: [[fileName: 'x', attachmentLocation: 'component://moqui-jexl/component.xml']]]])
+        def stored = ec.entity.find('moqui.basic.email.EmailMessage').condition('emailTemplateId', 'JEXL_SCRIPT_RESULT')
+                .disableAuthz().useCache(false).list()
+
+        then:
+        stored.count { it.toAddresses == 'steer@example.test' && !it.bccAddresses } == 1
+        !stored.any { it.toAddresses == 'other@example.test' }
     }
 
     def "tooLargeEmailGoesWithoutFiles"() {
