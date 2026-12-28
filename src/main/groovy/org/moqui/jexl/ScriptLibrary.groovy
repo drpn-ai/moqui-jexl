@@ -208,18 +208,12 @@ class ScriptLibrary {
         return items.countBy { Object item -> ScriptBudget.render(fieldOf(item, field), 200) } as Map<String, Integer>
     }
 
-    /** Empties first, then numbers as numbers or text as text; a list with both has the order a read sorts by. */
+    /** Empties first (blank text too), then numbers as numbers or text as text; a list with both has the order a read sorts by. */
     static List sorted(Object list) {
         List items = new ArrayList(asList(list, 'sorted'))
         if (items.any { !ScriptBudget.isScalar(it) }) throw new IllegalArgumentException('sorted takes a list of text or numbers.')
         ScriptBudget.charge(items.size() * 4L)
-        if (items.any { it instanceof Number } && items.any { it != null && !(it instanceof Number) }) return sortedByPlace(items)
-        items.sort { Object first, Object second ->
-            if (first instanceof Number && second instanceof Number) return dec(first) <=> dec(second)
-            if (first == null || second == null) return first == null ? (second == null ? 0 : -1) : 1
-            return String.valueOf(first) <=> String.valueOf(second)
-        }
-        return items
+        return items.any { it instanceof Number } ? sortedByPlace(items) : sortedAsText(items)
     }
 
     /** The maps in the list in Moqui order-by form: 'total', '-total' descending, '^name' ignoring case, 'a,b' by several. */
@@ -275,16 +269,27 @@ class ScriptLibrary {
 
     /** NOTE: 9 < 10 as numbers but 10 < 10-A < 9 as text, so numbers beside text need one order for both */
     private static List sortedByPlace(List items) {
-        List<ReadConditions.Place> places = new ArrayList<>()
+        List empty = []
+        List<ReadConditions.Place> places = []
         for (Object item : items) {
-            // charged one by one, so a stopped script ends here too; dec also refuses a number too long to work with
-            if (item instanceof Number) dec(item) else ScriptBudget.charge()
-            if (item != null) places.add(new ReadConditions.Place(item))
+            ScriptBudget.charge()
+            ReadConditions.Place place = ReadConditions.Place.of(item)
+            if (place == null) { empty.add(item); continue }
+            if (place.key instanceof BigDecimal) ScriptBudget.checkDecimal((BigDecimal) place.key)
+            places.add(place)
         }
-        Collections.sort(places)
-        List ordered = new ArrayList(Collections.nCopies(items.size() - places.size(), null))
-        for (ReadConditions.Place place : places) ordered.add(place.value)
-        return ordered
+        places.sort { ReadConditions.Place first, ReadConditions.Place second ->
+            ScriptBudget.charge()
+            return first.compareTo(second)
+        }
+        return sortedAsText(empty) + places.collect { ReadConditions.Place place -> place.value }
+    }
+
+    private static List sortedAsText(List items) {
+        return items.sort { Object first, Object second ->
+            if (first == null || second == null) return first == null ? (second == null ? 0 : -1) : 1
+            return String.valueOf(first) <=> String.valueOf(second)
+        }
     }
 
     private static List asList(Object value, String function) {

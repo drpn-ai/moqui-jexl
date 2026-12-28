@@ -523,7 +523,14 @@ class UserScriptSupervisorTests extends Specification {
         ordered.permutations().every { ScriptLibrary.sorted(it) == ordered }
 
         where:
-        ordered << [[999, 1001, '1001-A'], [null, 9, '10', 11.5G, '2026-02-01', '10-A', 'soon', true]]
+        ordered << [[999, 1001, '1001-A'], [null, 9, '10', 11.5G, '2026-02-01', '10-A', 'soon', true],
+                [null, '', '  ', 4, 5, 30], [null, '', '  ', 4, 30, 'x']]
+    }
+
+    def "sortedTakesANumberThatIsNotFinite"() {
+        expect:
+        ScriptLibrary.sorted([2, Double.NaN, 1])*.toString() == ['1', '2', 'NaN']
+        ScriptLibrary.sorted(['x', Double.NaN, 1])*.toString() == ['1', 'NaN', 'x']
     }
 
     def "aLongListOfNumbersAndTextSortsTheSameHoweverItComes"() {
@@ -539,6 +546,7 @@ class UserScriptSupervisorTests extends Specification {
         expect:
         run('EXPRESSION', "fn:sorted([10, 9.5, null, -1, 9])").result == [null, -1, 9, 9.5, 10]
         run('EXPRESSION', "fn:sorted(['b', '9', null, '10', 'B', '10-A'])").result == [null, '10', '10-A', '9', 'B', 'b']
+        run('EXPRESSION', "fn:sorted(['b', ' ', null, '', 'B'])").result == [null, '', ' ', 'B', 'b']
     }
 
     def "sortByRefusesAFieldWithBothNumbersAndText"() {

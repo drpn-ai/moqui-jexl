@@ -98,7 +98,8 @@ Who runs what:
 - `groupBy` + `measures` (`count`, `sum`, `min`, `max`, `avg`).
 - `orderBy`: field names, `-` first for descending. Sorted in memory (a grouped read, or a source that uses
   `ReadConditions`), numbers come first (text that is a number too), then dates (ISO text too), then text; empty values
-  come last either way. `min` and `max` use the same order. An entity's ungrouped rows come in the database's order.
+  (blank text too) come last either way. `min` and `max` use the same order and skip empty values. An entity's
+  ungrouped rows come in the database's order.
 - The rows an input hands the script (groups, for a grouped read) are capped by the profile's `maxReadRows`. Past it
   the run stops with `READ_TOO_LARGE` and the count, never a silent cut. The read as a whole has a time limit.
 - An application source may take its own keys in an input (they reach its service as `input`).

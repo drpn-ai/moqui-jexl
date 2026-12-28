@@ -157,6 +157,8 @@ class ReadConditions {
 
     private static BigDecimal number(Object v) {
         if (v instanceof BigDecimal) return (BigDecimal) v
+        // NaN and infinity have no BigDecimal
+        if (v instanceof Double || v instanceof Float) return Double.isFinite(((Number) v).doubleValue()) ? new BigDecimal(v.toString()) : null
         if (v instanceof Number) return new BigDecimal(v.toString())
         if (v instanceof CharSequence) {
             String s = v.toString().trim()
@@ -171,9 +173,12 @@ class ReadConditions {
         if (v instanceof Date) return ((Date) v).toInstant()
         if (!(v instanceof CharSequence)) return null
         String s = v.toString().trim()
+        // a date starts with a digit, and a failed parse is slow
+        if (!s || !Character.isDigit(s.charAt(0))) return null
         try {
             if (s.length() == 10) return LocalDate.parse(s).atStartOfDay(ZoneId.systemDefault()).toInstant()
-            if (s.endsWith('Z') || s.contains('+')) return Instant.parse(s)
+            // a - past the date's own two is an offset behind UTC
+            if (s.endsWith('Z') || s.contains('+') || s.lastIndexOf('-') > 7) return Instant.parse(s)
             return LocalDateTime.parse(s.replace(' ', 'T')).atZone(ZoneId.systemDefault()).toInstant()
         } catch (Exception ignored) {
             return null
@@ -202,7 +207,8 @@ class ReadConditions {
     }
 
     /**
-     * A value's place in the order: numbers first (text that is a number too), then dates (ISO text too), then text.
+     * A value's place in the order: numbers first (text that is a number too; NaN and infinity after the others), then
+     * dates (ISO text too), then text. An empty value has none: null, and blank text, as an uploaded file's empty cell is.
      * NOTE: compare cannot sort: 999 < 1001 as numbers but 1001 < 1001-A < 999 as text, so a sort by it may throw, and
      * the least of a column would depend on which row came first
      */
@@ -211,11 +217,15 @@ class ReadConditions {
         final int kind
         final Comparable key
 
-        Place(Object value) {
+        static Place of(Object value) {
+            return value == null || (value instanceof CharSequence && value.toString().trim().isEmpty()) ? null : new Place(value)
+        }
+
+        private Place(Object value) {
             this.value = value
             BigDecimal n = number(value)
             Instant at = n == null ? instant(value) : null
-            kind = n != null ? 0 : (at != null ? 1 : 2)
+            kind = n != null ? 0 : (value instanceof Number ? 1 : (at != null ? 2 : 3))
             key = n != null ? n : (at != null ? at : value.toString())
         }
 
@@ -259,9 +269,8 @@ class ReadConditions {
                 Map measure = measures[i]
                 slot[0] = (Long) slot[0] + 1L
                 if (measure.get('fn') == 'count') continue
-                Object value = row.get(measure.get('field'))
-                if (value == null) continue
-                Place place = new Place(value)
+                Place place = Place.of(row.get(measure.get('field')))
+                if (place == null) continue
                 if (slot[2] == null || place.compareTo((Place) slot[2]) < 0) slot[2] = place
                 if (slot[3] == null || place.compareTo((Place) slot[3]) > 0) slot[3] = place
                 if (place.key instanceof BigDecimal) { slot[1] = ((BigDecimal) slot[1]) + (BigDecimal) place.key; slot[4] = (Long) slot[4] + 1L }
@@ -297,14 +306,14 @@ class ReadConditions {
         return stripped
     }
 
-    /** In-memory order: field names, each led by - for descending; numbers, then dates, then text (see Place); nulls last. */
+    /** In-memory order: field names, each led by - for descending; numbers, then dates, then text; empty values last (see Place). */
     static List<Map> order(List<Map> rows, List<String> orderBy) {
         if (!orderBy) return rows
         List<Boolean> descending = orderBy.collect { String entry -> entry.startsWith('-') }
         List<String> fields = orderBy.collect { String entry -> entry.startsWith('-') ? entry.substring(1) : entry }
         // each value's place is worked out once: to try text as a number and as a date is slow
         List<Tuple2<Map, List<Place>>> placed = rows.collect { Map row ->
-            new Tuple2<Map, List<Place>>(row, fields.collect { String f -> row.get(f) == null ? null : new Place(row.get(f)) })
+            new Tuple2<Map, List<Place>>(row, fields.collect { String f -> Place.of(row.get(f)) })
         }
         placed.sort { Tuple2<Map, List<Place>> a, Tuple2<Map, List<Place>> b ->
             for (int i = 0; i < fields.size(); i++) {

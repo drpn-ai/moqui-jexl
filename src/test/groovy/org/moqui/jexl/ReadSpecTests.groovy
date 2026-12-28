@@ -20,6 +20,7 @@ import spock.lang.Timeout
 import spock.lang.Unroll
 
 import java.sql.Timestamp
+import java.time.Instant
 
 /** The read spec (inputs a script reads before it runs) and its conditions, matched and grouped in memory. */
 class ReadSpecTests extends Specification {
@@ -169,6 +170,54 @@ class ReadSpecTests extends Specification {
         expect:
         sorted([null, 'x', null, 3]) == [3, 'x', null, null]
         sorted([null, 'x', null, 3], '-v') == ['x', 3, null, null]
+    }
+
+    // an uploaded CSV holds '' for every empty cell
+    @Unroll
+    def "blankTextIsEmptyAmong#what"() {
+        given:
+        List<Map> measures = [[fn: 'min', field: 'v', as: 'lo'], [fn: 'max', field: 'v', as: 'hi']]
+
+        expect:
+        (ordered + ['', null, '  ']).permutations().every {
+            sorted(it).take(3) == ordered && sorted(it, '-v').take(3) == ordered.reverse() &&
+                    ReadConditions.group(it.collect { v -> [v: v] as Map }, [], measures) == [[lo: ordered[0], hi: ordered[2]]]
+        }
+
+        where:
+        what      | ordered
+        'Numbers' | [4, '5', 30]
+        'Dates'   | ['2026-02-01', Timestamp.valueOf('2026-02-01 09:00:00'), '2026-02-02']
+        'Text'    | ['a', 'b', 'c']
+    }
+
+    def "aColumnOfOnlyBlanksHasNoMinOrMax"() {
+        given:
+        List<Map> measures = ['min', 'max', 'sum', 'avg'].collect { [fn: it, field: 'v', as: it] as Map }
+
+        expect:
+        ReadConditions.group([[v: ''], [v: ' ']], [], measures) == ReadConditions.group([[v: null], [v: null]], [], measures)
+        ReadConditions.group([[v: '']], [], measures)[0].min == null
+    }
+
+    def "dateTextWithAnyOffsetIsADate"() {
+        given:
+        List ordered = ['2026-02-01T10:00:00Z', '2026-02-01T09:00:00-05:00', '2026-02-01T20:30:00+05:30', 'soon']
+
+        expect:
+        ordered.permutations().every { sorted(it) == ordered }
+        // 05:30 UTC is before 06:00 UTC, though its text comes after
+        !ReadConditions.matches([field: 'd', op: 'greater-equals', value: Timestamp.from(Instant.parse('2026-02-01T06:00:00Z'))],
+                [d: '2026-02-01T00:30:00-05:00'])
+    }
+
+    def "aNumberThatIsNotFiniteComesAfterTheOtherNumbers"() {
+        given:
+        List ordered = [-1, 7.5G, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NaN, '2026-02-01', 'soon']
+
+        expect:
+        ordered.permutations().every { sorted(it)*.toString() == ordered*.toString() }
+        sorted([Float.NaN])*.toString() == ['NaN']
     }
 
     def "aSecondFieldOrdersWhatTheFirstLeavesEqual"() {
