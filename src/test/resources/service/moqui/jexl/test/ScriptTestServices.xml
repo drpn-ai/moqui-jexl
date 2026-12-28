@@ -77,7 +77,7 @@ along with this software (see the LICENSE.md file). If not, see
     <!-- read sources for ReadStepTests -->
     <service verb="read" noun="FixedSource">
         <description>Three fixed lines (qty 1, 2, 3), filtered by the input's where; echoUser: one row naming the
-            logged-in user; sleepMs: waits first, stopping early when its lane run is past its time (as a real read
+            logged-in user; noteText: answered in notes (a text as one note, anything else as it is); sleepMs: waits first, stopping early when its lane run is past its time (as a real read
             stops between records: the lane never interrupts it).</description>
         <implements service="moqui.jexl.ScriptServices.read#ScriptSource"/>
         <actions><script><![CDATA[
@@ -87,6 +87,7 @@ along with this software (see the LICENSE.md file). If not, see
             }
             // spinMs: busy for that long, ignoring its stop (a read that will not stop)
             if (input.spinMs) { long until = System.currentTimeMillis() + (input.spinMs as long); while (System.currentTimeMillis() < until) { Thread.onSpinWait() } }
+            if (input.containsKey('noteText')) notes = input.noteText instanceof String ? [input.noteText] : input.noteText
             if (input.echoUser) { rows = [[userId: ec.user.userId]]; rowCount = 1L; return }
             if (input.echoScope) { rows = [[userScriptId: userScriptId, ownerKey: ownerKey]]; rowCount = 1L; return }
             List all = [[line: 'L1', qty: 1], [line: 'L2', qty: 2], [line: 'L3', qty: 3]]

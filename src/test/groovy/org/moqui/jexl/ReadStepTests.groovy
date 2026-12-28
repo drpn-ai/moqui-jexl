@@ -210,4 +210,30 @@ class ReadStepTests extends Specification {
         adHoc.scriptResult.userScriptId == null
         adHoc.scriptResult.ownerKey == ec.user.userId
     }
+
+    def "aSourceCanSayWhatItNoticed"() {
+        when:
+        Map out = run([inputs: [[name: 'lines', source: 'fixed', fields: ['line'], noteText: 'No record has `x`.']]], "'' + size(input.lines)")
+
+        then:
+        out.ok
+        out.readNotes == ['No record has `x`.']
+    }
+
+    def "aReadWithNothingToSayHasNoNotes"() {
+        expect:
+        run([inputs: [[name: 'lines', source: 'fixed', fields: ['line']]]], "'' + size(input.lines)").readNotes == []
+    }
+
+    def "notesAreTextInInputOrderAndOnlyTheFirstTwentyAreKept"() {
+        when: 'a source hands back something that is not a list, then more notes than are kept'
+        Map out = run([inputs: [[name: 'odd', source: 'fixed', fields: ['line'], noteText: 7],
+                                [name: 'first', source: 'fixed', fields: ['line'], noteText: [null, 1, 'two']],
+                                [name: 'second', source: 'fixed', fields: ['line'], noteText: (3..30).collect { "n${it}".toString() }]]],
+                "'' + size(input.odd)")
+
+        then:
+        out.ok
+        out.readNotes == ['1', 'two'] + (3..20).collect { "n${it}".toString() }
+    }
 }

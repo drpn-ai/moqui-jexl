@@ -167,12 +167,15 @@ along with this software (see the LICENSE.md file). If not, see
             <parameter name="scriptResult" type="Object"><description>What the script returned (named so, since result is taken in XML actions).</description></parameter>
             <parameter name="normalizedResult" type="Map"><description>The result contract: {summary, files, data}, {nothing: true} or {invalid: true, message}.</description></parameter>
             <parameter name="readCounts" type="Map"><description>Rows each input of the read handed the script.</description></parameter>
+            <parameter name="readNotes" type="List"><description>DAR-BE-570: what the read sources said about their rows,
+                for the person who ran it (text, every input's notes in input order, the first 20); empty when none.</description></parameter>
             <parameter name="error" type="Map"><description>{kind, message, line, column} when not ok</description></parameter>
             <parameter name="units" type="Long"/>
             <parameter name="elapsedMs" type="Long"/>
             <parameter name="logs" type="List"/>
         </out-parameters>
         <actions>
+            <set field="readNotes" from="[]"/>
             <if condition="userScriptId">
                 <entity-find-one entity-name="jexl.script.UserScript" value-field="userScript"/>
                 <if condition="userScript == null"><return error="true" message="Script ${userScriptId} not found."/></if>
@@ -202,6 +205,7 @@ along with this software (see the LICENSE.md file). If not, see
                 if (!read.ok) { ok = false; error = [kind: read.status, message: read.message]; return }
                 input = read.input
                 readCounts = read.readCounts
+                readNotes = read.readNotes
             ]]></script><if condition="ok == false"><return/></if></if>
 
             <if condition="input == null"><script>
@@ -245,6 +249,8 @@ along with this software (see the LICENSE.md file). If not, see
             <parameter name="rows" type="List"/>
             <parameter name="rowCount" type="Long"/>
             <parameter name="error" type="Map"/>
+            <parameter name="notes" type="List"><description>DAR-BE-570: optional, what the person running the script should
+                know about these rows (text), such as a field no record has; run#UserScript hands it out as readNotes.</description></parameter>
         </out-parameters>
     </service>
     <service verb="store" noun="ScriptSource">

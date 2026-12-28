@@ -27,12 +27,13 @@ import java.sql.Timestamp
  * Runs a script's read spec. Each input's source service is resolved and checked against the read#ScriptSource
  * interface (here, on every run, not only when stored), then every input is read on a lane thread, in the owner's slot,
  * logged in as the owner, under the read time cap (jexl_read_timeout_ms, default 60,000) and the profile's maxReadRows.
- * Out: [ok: true, input: {name: rows, run: {date, timeZone}}, readCounts] or [ok: false, status, message].
+ * Out: [ok: true, input: {name: rows, run: {date, timeZone}}, readCounts, readNotes] or [ok: false, status, message].
  */
 @CompileStatic
 class ReadStep {
     static final String SOURCE_INTERFACE = 'moqui.jexl.ScriptServices.read#ScriptSource'
     static final String ENTITY_SOURCE = 'moqui.jexl.ScriptServices.read#EntityScriptSource'
+    static final int MAX_NOTES = 20
 
     static long timeoutMs() {
         String raw = SystemBinding.getPropOrEnv('jexl_read_timeout_ms')
@@ -71,6 +72,7 @@ class ReadStep {
         LaneResult lane = AsOwner.run(ec, ownerUserId, ownerKey, timeout) { ExecutionContext own ->
                 Map<String, Object> input = new LinkedHashMap<>()
                 Map<String, Long> counts = new LinkedHashMap<>()
+                List<String> notes = []
                 for (ReadSpec.Input item : spec.inputs) {
                     Map out = own.service.sync().name(services[item.name]).parameters([input: item.raw, ownerUserId: ownerUserId,
                             userScriptId: userScriptId, ownerKey: ownerKey ?: ownerUserId,
@@ -88,9 +90,10 @@ class ReadStep {
                     }
                     input.put(item.name, rows)
                     counts.put(item.name, (long) rows.size())
+                    addNotes(notes, out?.get('notes'))
                 }
                 input.put('run', [date: runDate.toInstant().toString(), timeZone: timeZone])
-                return [ok: true, input: input, readCounts: counts] as Map<String, Object>
+                return [ok: true, input: input, readCounts: counts, readNotes: notes] as Map<String, Object>
         }
 
         switch (lane.status) {
@@ -99,6 +102,15 @@ class ReadStep {
             case 'FAILED': return failed('READ_ERROR', "The read failed: ${lane.error?.message}")
             case 'NO_OWNER': return failed('READ_NOT_ALLOWED', 'A read runs as its owner, and this run has none.')
             default: return failed(lane.status, lane.message)
+        }
+    }
+
+    /** DAR-BE-570: a source is outside code, so whatever is not a list is no notes; a note never fails a run. */
+    private static void addNotes(List<String> notes, Object from) {
+        if (!(from instanceof List)) return
+        for (Object note : (List) from) {
+            if (notes.size() >= MAX_NOTES) return
+            if (note != null) notes.add(note.toString())
         }
     }
 

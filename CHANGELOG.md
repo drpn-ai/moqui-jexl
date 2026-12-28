@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `read#ScriptSource` gains the out parameter `notes` (a list of texts a source says about its rows), and
+  `run#UserScript` answers them as `readNotes`: every input's notes in input order, the first 20, empty when there are
+  none. A value that is not a list is no notes. Scheduled deployments are unchanged.
+
 ## 0.2.5
 
 - `deliver#ScriptEmail` takes `bodyParameters`, a Map of extra values for the email template's screen, which reads them

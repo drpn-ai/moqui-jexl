@@ -117,7 +117,9 @@ byte order mark); a text cell whose first visible character could start a spread
 A service that implements `moqui.jexl.ScriptServices.read#ScriptSource`: in `input` (the input as written), `ownerUserId`,
 `userScriptId` (the saved script, empty for an unsaved run), `ownerKey` (the run's scope: what the host passed to
 `run#UserScript`, the deployment's owner key, or the user), `runDate`, `timeZone`, `maxRows`; out `rows` (plain maps), `rowCount`, or `error` `{kind: READ_NOT_ALLOWED | READ_ERROR |
-READ_TOO_LARGE, message}`. It runs logged in as the owner. `org.moqui.jexl.script.ReadConditions` matches, windows,
+READ_TOO_LARGE, message}`, and optionally `notes` (a list of texts saying something about the rows, such as a field no
+record has). `run#UserScript` answers every input's notes in input order as `readNotes` (the first 20; empty when there
+are none); scheduled deployments do not use them. It runs logged in as the owner. `org.moqui.jexl.script.ReadConditions` matches, windows,
 groups and orders rows in memory if your source cannot push them down. Register it with
 `moqui.jexl.ScriptServices.store#ScriptSource` (name, service) and grant it through `JEXL_SOURCES`.
 
