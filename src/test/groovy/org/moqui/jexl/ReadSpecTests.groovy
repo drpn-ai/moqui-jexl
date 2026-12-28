@@ -19,6 +19,8 @@ import spock.lang.Specification
 import spock.lang.Timeout
 import spock.lang.Unroll
 
+import java.sql.Timestamp
+
 /** The read spec (inputs a script reads before it runs) and its conditions, matched and grouped in memory. */
 class ReadSpecTests extends Specification {
     static final String EXAMPLE = '''{ "inputs": [
@@ -131,6 +133,74 @@ class ReadSpecTests extends Specification {
         expect:
         ReadConditions.group([[t: 2], [t: 4]], [], [[fn: 'min', field: 't', as: 'lo'], [fn: 'max', field: 't', as: 'hi'],
                 [fn: 'avg', field: 't', as: 'mean']]) == [[lo: 2, hi: 4, mean: 3]]
+    }
+
+    private static List sorted(List values, String orderBy = 'v') {
+        return ReadConditions.order(values.collect { [v: it] as Map }, [orderBy])*.v
+    }
+
+    // 999 < 1001 as numbers, 1001 < 1001-A and 1001-A < 999 as text: a sort by compare went in a circle
+    def "aSortOverNumbersAndTextHasOneOrderAndNeverThrows"() {
+        expect:
+        ['999', 1001, '1001-A'].permutations().every { sorted(it) == ['999', 1001, '1001-A'] && sorted(it, '-v') == ['1001-A', 1001, '999'] }
+        (1..200).every { int seed ->
+            Random random = new Random(seed)
+            List<String> names = (1..2000).collect { "${900 + random.nextInt(400)}${random.nextInt(3) == 0 ? '-A' : ''}".toString() }
+            sorted(names) == sorted(names.shuffled(random))
+        }
+    }
+
+    @Unroll
+    def "#what sort #ordered"() {
+        expect:
+        ordered.permutations().every { sorted(it) == ordered && sorted(it, '-v') == ordered.reverse() }
+
+        where:
+        what                          | ordered
+        'numbers and number text'     | ['-1', 2.5G, '9', 10]
+        'dates'                       | [Timestamp.valueOf('2026-01-31 00:00:00'), Timestamp.valueOf('2026-02-01 09:00:00'), Timestamp.valueOf('2026-02-01 10:00:00')]
+        'dates without a time'        | [java.sql.Date.valueOf('2026-01-31'), java.sql.Date.valueOf('2026-02-01')]
+        'text'                        | ['10-A', 'B', 'a', 'b']
+        'dates and date text'         | ['2026-02-01', '2026-02-01T09:00:00', Timestamp.valueOf('2026-02-01 10:00:00'), '2026-02-01 11:00:00']
+        'numbers, then dates, then text' | [20270101, '2026-02-01', Timestamp.valueOf('2026-02-02 00:00:00'), '10 days', 'soon']
+    }
+
+    def "emptyValuesComeLastBothWays"() {
+        expect:
+        sorted([null, 'x', null, 3]) == [3, 'x', null, null]
+        sorted([null, 'x', null, 3], '-v') == ['x', 3, null, null]
+    }
+
+    def "aSecondFieldOrdersWhatTheFirstLeavesEqual"() {
+        given:
+        List<Map> rows = [[n: '7', d: '2026-02-01', id: 1], [n: 7, d: '2026-02-03', id: 2], [n: '7-A', d: null, id: 3], [n: 7.0G, d: null, id: 4]]
+
+        expect:
+        rows.permutations().every { ReadConditions.order(it, ['n', '-d'])*.id == [2, 1, 4, 3] }
+        rows.permutations().every { ReadConditions.order(it, ['-n', 'd'])*.id == [3, 1, 2, 4] }
+    }
+
+    def "aSortReadsEachValueOnce"() {
+        given:
+        int read = 0
+        List<Map> rows = (1..500).collect { int i -> [v: new Object() { String toString() { read++; "text ${(i * 37) % 500}" } }] as Map }
+
+        when:
+        ReadConditions.order(rows, ['v'])
+
+        then:
+        read == 500
+    }
+
+    def "minAndMaxOfAMixedColumnDoNotDependOnTheRowOrder"() {
+        given:
+        List<Map> measures = [[fn: 'min', field: 'v', as: 'lo'], [fn: 'max', field: 'v', as: 'hi'], [fn: 'sum', field: 'v', as: 'total'], [fn: 'avg', field: 'v', as: 'mean']]
+
+        expect:
+        ['999', 1001, '1001-A', null].permutations().every {
+            ReadConditions.group(it.collect { v -> [v: v] as Map }, [], measures) == [[lo: '999', hi: '1001-A', total: 2000, mean: 1000]]
+        }
+        ReadConditions.group([[v: java.sql.Date.valueOf('2026-02-01')]], [], measures.take(2)) == [[lo: java.sql.Date.valueOf('2026-02-01'), hi: java.sql.Date.valueOf('2026-02-01')]]
     }
 
     @Timeout(2)

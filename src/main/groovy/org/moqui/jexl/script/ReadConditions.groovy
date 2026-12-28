@@ -166,6 +166,8 @@ class ReadConditions {
     }
 
     private static Instant instant(Object v) {
+        // NOTE: a java.sql.Date or Time has no toInstant, it throws
+        if (v instanceof java.sql.Date || v instanceof java.sql.Time) return Instant.ofEpochMilli(((Date) v).time)
         if (v instanceof Date) return ((Date) v).toInstant()
         if (!(v instanceof CharSequence)) return null
         String s = v.toString().trim()
@@ -199,6 +201,27 @@ class ReadConditions {
         return p == pattern.length()
     }
 
+    /**
+     * A value's place in the order: numbers first (text that is a number too), then dates (ISO text too), then text.
+     * NOTE: compare cannot sort: 999 < 1001 as numbers but 1001 < 1001-A < 999 as text, so a sort by it may throw, and
+     * the least of a column would depend on which row came first
+     */
+    private static class Place implements Comparable<Place> {
+        final Object value
+        final int kind
+        final Comparable key
+
+        Place(Object value) {
+            this.value = value
+            BigDecimal n = number(value)
+            Instant at = n == null ? instant(value) : null
+            kind = n != null ? 0 : (at != null ? 1 : 2)
+            key = n != null ? n : (at != null ? at : value.toString())
+        }
+
+        int compareTo(Place other) { kind != other.kind ? Integer.compare(kind, other.kind) : key.compareTo(other.key) }
+    }
+
     /** In-memory group-by: one row per distinct groupBy values (first-seen order), with each measure under its as name. */
     static List<Map> group(List<Map> rows, List<String> groupBy, List<Map> measures) {
         GroupAccumulator groups = new GroupAccumulator(groupBy, measures)
@@ -226,7 +249,7 @@ class ReadConditions {
             List key = groupBy.collect { String f -> row.get(f) }
             Object[] slots = state.get(key)
             if (slots == null) {
-                // per measure: [count, sum, min, max, numbers counted]
+                // per measure: [count, sum, least place, greatest place, numbers counted]
                 slots = new Object[measures.size()]
                 for (int i = 0; i < measures.size(); i++) slots[i] = [0L, BigDecimal.ZERO, null, null, 0L] as Object[]
                 state.put(key, slots)
@@ -238,10 +261,10 @@ class ReadConditions {
                 if (measure.get('fn') == 'count') continue
                 Object value = row.get(measure.get('field'))
                 if (value == null) continue
-                if (slot[2] == null || compare(value, slot[2]) < 0) slot[2] = value
-                if (slot[3] == null || compare(value, slot[3]) > 0) slot[3] = value
-                BigDecimal n = number(value)
-                if (n != null) { slot[1] = ((BigDecimal) slot[1]) + n; slot[4] = (Long) slot[4] + 1L }
+                Place place = new Place(value)
+                if (slot[2] == null || place.compareTo((Place) slot[2]) < 0) slot[2] = place
+                if (slot[3] == null || place.compareTo((Place) slot[3]) > 0) slot[3] = place
+                if (place.key instanceof BigDecimal) { slot[1] = ((BigDecimal) slot[1]) + (BigDecimal) place.key; slot[4] = (Long) slot[4] + 1L }
             }
         }
 
@@ -255,8 +278,8 @@ class ReadConditions {
                     String fn = measures[i].get('fn')
                     Object value
                     if (fn == 'count') value = slot[0]
-                    else if (fn == 'min') value = slot[2]
-                    else if (fn == 'max') value = slot[3]
+                    else if (fn == 'min') value = ((Place) slot[2])?.value
+                    else if (fn == 'max') value = ((Place) slot[3])?.value
                     else if ((Long) slot[4] == 0L) value = null
                     else if (fn == 'sum') value = plain((BigDecimal) slot[1])
                     else value = plain(((BigDecimal) slot[1]).divide(new BigDecimal((Long) slot[4]), 10, RoundingMode.HALF_UP))
@@ -274,20 +297,23 @@ class ReadConditions {
         return stripped
     }
 
-    /** In-memory order: field names, each led by - for descending; nulls last. */
+    /** In-memory order: field names, each led by - for descending; numbers, then dates, then text (see Place); nulls last. */
     static List<Map> order(List<Map> rows, List<String> orderBy) {
         if (!orderBy) return rows
-        List<Map> out = new ArrayList<Map>(rows)
-        out.sort { Map a, Map b ->
-            for (String entry : orderBy) {
-                boolean desc = entry.startsWith('-')
-                String f = desc ? entry.substring(1) : entry
-                Object x = a.get(f), y = b.get(f)
-                int c = x == null ? (y == null ? 0 : 1) : (y == null ? -1 : compare(x, y) * (desc ? -1 : 1))
+        List<Boolean> descending = orderBy.collect { String entry -> entry.startsWith('-') }
+        List<String> fields = orderBy.collect { String entry -> entry.startsWith('-') ? entry.substring(1) : entry }
+        // each value's place is worked out once: to try text as a number and as a date is slow
+        List<Tuple2<Map, List<Place>>> placed = rows.collect { Map row ->
+            new Tuple2<Map, List<Place>>(row, fields.collect { String f -> row.get(f) == null ? null : new Place(row.get(f)) })
+        }
+        placed.sort { Tuple2<Map, List<Place>> a, Tuple2<Map, List<Place>> b ->
+            for (int i = 0; i < fields.size(); i++) {
+                Place x = a.v2.get(i), y = b.v2.get(i)
+                int c = x == null ? (y == null ? 0 : 1) : (y == null ? -1 : (descending.get(i) ? y.compareTo(x) : x.compareTo(y)))
                 if (c != 0) return c
             }
             return 0
         }
-        return out
+        return placed.collect { Tuple2<Map, List<Place>> p -> p.v1 }
     }
 }
