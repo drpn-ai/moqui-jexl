@@ -130,6 +130,7 @@ class ReadStepTests extends Specification {
         then:
         !out.ok
         out.error.kind == 'READ_NOT_ALLOWED'
+        out.readNotes == []
     }
 
     def "aBadReadSpecIsRefusedOnStore"() {
@@ -223,6 +224,11 @@ class ReadStepTests extends Specification {
     def "aReadWithNothingToSayHasNoNotes"() {
         expect:
         run([inputs: [[name: 'lines', source: 'fixed', fields: ['line']]]], "'' + size(input.lines)").readNotes == []
+    }
+
+    def "aRunWithNoReadStepHasNoNotes"() {
+        expect:
+        ec.service.sync().name("${SVC}.run#UserScript").parameters([scriptBody: '1 + 1', inputJson: '{}']).call().readNotes == []
     }
 
     def "notesAreTextInInputOrderAndOnlyTheFirstTwentyAreKept"() {

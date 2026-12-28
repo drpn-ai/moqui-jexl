@@ -77,7 +77,8 @@ along with this software (see the LICENSE.md file). If not, see
     <!-- read sources for ReadStepTests -->
     <service verb="read" noun="FixedSource">
         <description>Three fixed lines (qty 1, 2, 3), filtered by the input's where; echoUser: one row naming the
-            logged-in user; noteText: answered in notes (a text as one note, anything else as it is); sleepMs: waits first, stopping early when its lane run is past its time (as a real read
+            logged-in user; noteText: answered in notes (a text as one note, anything else as it is);
+            sleepMs: waits first, stopping early when its lane run is past its time (as a real read
             stops between records: the lane never interrupts it).</description>
         <implements service="moqui.jexl.ScriptServices.read#ScriptSource"/>
         <actions><script><![CDATA[
