@@ -517,6 +517,37 @@ class UserScriptSupervisorTests extends Specification {
         assertEquals(['a', 'c', 'b'], run('EXPRESSION', "fn:pluck(fn:sortBy([{'k': 'b', 'n': 1}, {'k': 'c', 'n': 2}, {'k': 'a', 'n': 2}], '-n,k'), 'k')").result)
     }
 
+    // 999 < 1001 as numbers, 1001 < 1001-A and 1001-A < 999 as text: the order depended on how the list came
+    def "sortedHasOneOrderForNumbersAndText"() {
+        expect:
+        ordered.permutations().every { ScriptLibrary.sorted(it) == ordered }
+
+        where:
+        ordered << [[999, 1001, '1001-A'], [null, 9, '10', 11.5G, '2026-02-01', '10-A', 'soon', true]]
+    }
+
+    def "aLongListOfNumbersAndTextSortsTheSameHoweverItComes"() {
+        expect:
+        (1..200).every { int seed ->
+            Random random = new Random(seed)
+            List names = (1..2000).collect { int n -> random.nextInt(3) == 0 ? "${900 + random.nextInt(400)}-A".toString() : 900 + random.nextInt(400) }
+            ScriptLibrary.sorted(names) == ScriptLibrary.sorted(names.shuffled(random))
+        }
+    }
+
+    def "sortedKeepsNumbersAloneAndTextAloneAsTheyWere"() {
+        expect:
+        run('EXPRESSION', "fn:sorted([10, 9.5, null, -1, 9])").result == [null, -1, 9, 9.5, 10]
+        run('EXPRESSION', "fn:sorted(['b', '9', null, '10', 'B', '10-A'])").result == [null, '10', '10-A', '9', 'B', 'b']
+    }
+
+    def "sortByRefusesAFieldWithBothNumbersAndText"() {
+        expect:
+        [[n: 1], [n: null], [n: 'x']].permutations().every { List rows ->
+            run('EXPRESSION', "fn:sortBy(input.rows, 'n')", [rows: rows]).error?.message?.contains('sortBy sorts on text or numbers.')
+        }
+    }
+
     // -- the choke point
 
     def "onlyTheSandboxClassesReferenceJexl"() {

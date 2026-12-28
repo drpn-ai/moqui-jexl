@@ -206,7 +206,7 @@ class ReadConditions {
      * NOTE: compare cannot sort: 999 < 1001 as numbers but 1001 < 1001-A < 999 as text, so a sort by it may throw, and
      * the least of a column would depend on which row came first
      */
-    private static class Place implements Comparable<Place> {
+    static class Place implements Comparable<Place> {
         final Object value
         final int kind
         final Comparable key

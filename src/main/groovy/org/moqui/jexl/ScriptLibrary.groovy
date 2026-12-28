@@ -15,6 +15,7 @@ package org.moqui.jexl
 
 import org.moqui.jexl.ScriptBudget.LimitReached
 import groovy.transform.CompileStatic
+import org.moqui.jexl.script.ReadConditions
 import org.moqui.util.CollectionUtilities
 
 import java.math.RoundingMode
@@ -207,10 +208,12 @@ class ScriptLibrary {
         return items.countBy { Object item -> ScriptBudget.render(fieldOf(item, field), 200) } as Map<String, Integer>
     }
 
+    /** Empties first, then numbers as numbers or text as text; a list with both has the order a read sorts by. */
     static List sorted(Object list) {
         List items = new ArrayList(asList(list, 'sorted'))
         if (items.any { !ScriptBudget.isScalar(it) }) throw new IllegalArgumentException('sorted takes a list of text or numbers.')
         ScriptBudget.charge(items.size() * 4L)
+        if (items.any { it instanceof Number } && items.any { it != null && !(it instanceof Number) }) return sortedByPlace(items)
         items.sort { Object first, Object second ->
             if (first instanceof Number && second instanceof Number) return dec(first) <=> dec(second)
             if (first == null || second == null) return first == null ? (second == null ? 0 : -1) : 1
@@ -269,6 +272,20 @@ class ScriptLibrary {
             { String text -> LocalDateTime.parse(text.replace(' ', 'T')).toInstant(ZoneOffset.UTC) },
             { String text -> LocalDate.parse(text.take(10)).atStartOfDay().toInstant(ZoneOffset.UTC) },
     ] as List<Closure<Instant>>
+
+    /** NOTE: 9 < 10 as numbers but 10 < 10-A < 9 as text, so numbers beside text need one order for both */
+    private static List sortedByPlace(List items) {
+        List<ReadConditions.Place> places = new ArrayList<>()
+        for (Object item : items) {
+            // charged one by one, so a stopped script ends here too; dec also refuses a number too long to work with
+            if (item instanceof Number) dec(item) else ScriptBudget.charge()
+            if (item != null) places.add(new ReadConditions.Place(item))
+        }
+        Collections.sort(places)
+        List ordered = new ArrayList(Collections.nCopies(items.size() - places.size(), null))
+        for (ReadConditions.Place place : places) ordered.add(place.value)
+        return ordered
+    }
 
     private static List asList(Object value, String function) {
         if (value == null) return []
