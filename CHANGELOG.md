@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - `read#ScriptSource` gains the out parameter `notes` (a list of texts a source says about its rows), and
   `run#UserScript` answers them as `readNotes`: every input's notes in input order, the first 20, empty when there are
   none. A value that is not a list is no notes. Scheduled deployments are unchanged.
+- A sort has one fixed order: over numbers and text together, and over lists. Blank values are empty in a sort, a min and a
+  max.
 
 ## 0.2.5
 
